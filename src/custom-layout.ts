@@ -1,4 +1,4 @@
-import { curveRail, defaultCurve, prepareCurveRelief } from './bezier-rails';
+import { curveRail, defaultCurve, prepareCurveRelief, type CurvePoint } from './bezier-rails';
 import { createRandomSquares } from './random-squares';
 
 export type PieceKind = 'straight' | 'corner' | 'circle' | 'squarePatch' | 'curve';
@@ -17,7 +17,7 @@ export interface LayoutPiece extends BoardPoint, PieceDimensions {
   squareSeed?: number;
   squareColumns?: number;
   squareRows?: number;
-  curve?: readonly BoardPoint[];
+  curve?: readonly CurvePoint[];
 }
 
 export const defaultPieceHeight = 8;

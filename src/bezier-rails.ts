@@ -1,19 +1,25 @@
 import type { BoardPoint } from './custom-layout';
 
-export const defaultCurve: readonly BoardPoint[] = [
+export interface CurvePoint extends BoardPoint {
+  tangent?: BoardPoint;
+}
+
+export const defaultCurve: readonly CurvePoint[] = [
   { x: -18, y: 7 }, { x: -7, y: -19 }, { x: 7, y: 19 }, { x: 18, y: -7 },
 ];
 
-export function curveRail(points: readonly BoardPoint[], offset: number): BoardPoint[] {
+export function curveRail(points: readonly CurvePoint[], offset: number): BoardPoint[] {
   const rail: BoardPoint[] = [];
   for (let index = 0; index < points.length - 1; index++) {
     const a = points[index];
     const d = points[index + 1];
     const previous = points[index - 1] ?? a;
     const next = points[index + 2] ?? d;
-    const b = { x: a.x + (d.x - previous.x) / 6, y: a.y + (d.y - previous.y) / 6 };
-    const c = { x: d.x - (next.x - a.x) / 6, y: d.y - (next.y - a.y) / 6 };
-    const steps = Math.max(12, Math.ceil(Math.hypot(d.x - a.x, d.y - a.y) * 2));
+    const outgoing = a.tangent ?? { x: (d.x - previous.x) / 6, y: (d.y - previous.y) / 6 };
+    const incoming = d.tangent ?? { x: (next.x - a.x) / 6, y: (next.y - a.y) / 6 };
+    const b = { x: a.x + outgoing.x, y: a.y + outgoing.y };
+    const c = { x: d.x - incoming.x, y: d.y - incoming.y };
+    const steps = Math.max(12, Math.ceil((Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(d.x - c.x, d.y - c.y)) * 2));
     for (let i = index === 0 ? 0 : 1; i <= steps; i++) {
       const t = i / steps;
       const u = 1 - t;
@@ -32,7 +38,7 @@ export function curveRail(points: readonly BoardPoint[], offset: number): BoardP
   return rail;
 }
 
-export function prepareCurveRelief(points: readonly BoardPoint[], offsets: number[], radius: number) {
+export function prepareCurveRelief(points: readonly CurvePoint[], offsets: number[], radius: number) {
   interface Segment {
     a: BoardPoint;
     dx: number;

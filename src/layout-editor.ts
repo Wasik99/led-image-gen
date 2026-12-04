@@ -1,4 +1,4 @@
-import { defaultCurve } from './bezier-rails';
+import { defaultCurve, type CurvePoint } from './bezier-rails';
 import { boardScale, circleRadius, connectedPieces, defaultPieceHeight, pieceBoardScale, pieceHitWidth, railPath, railPaths, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind } from './custom-layout';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -23,7 +23,7 @@ interface RotationMember {
   rotation: number;
 }
 
-function drawPieceShape(parent: SVGElement, kind: PieceKind, railCount: number, length?: number, squareSeed = 1, columns = squarePatch.columns, rows = squarePatch.rows, curve?: readonly BoardPoint[]) {
+function drawPieceShape(parent: SVGElement, kind: PieceKind, railCount: number, length?: number, squareSeed = 1, columns = squarePatch.columns, rows = squarePatch.rows, curve?: readonly CurvePoint[]) {
   if (kind === 'circle') {
     const disc = document.createElementNS(svgNamespace, 'circle');
     disc.classList.add('piece-disc');
@@ -93,8 +93,8 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   let selected: LayoutPiece | undefined;
   let joint: BoardPoint | undefined;
   let dragging: DragState | undefined;
-  let draftCurve: BoardPoint[] | undefined;
-  let editingCurve: { pointerId: number; index: number } | undefined;
+  let draftCurve: CurvePoint[] | undefined;
+  let editingCurve: { pointerId: number; index: number; direction: number; creating?: boolean } | undefined;
   let rotating: { pointerId: number; angle: number; members: RotationMember[]; moved: boolean } | undefined;
 
   function movingGroup(piece: LayoutPiece) {
@@ -143,14 +143,14 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       const controls = document.createElementNS(svgNamespace, 'g');
       controls.setAttribute('transform', `translate(${selected.x} ${selected.y}) rotate(${selected.rotation})`);
       const { size, curve = defaultCurve } = selected;
-      drawCurvePoints(controls, curve.map(({ x, y }) => ({ x: x * size, y: y * size })), true);
+      drawCurvePoints(controls, curve, size);
       drawing.append(controls);
     }
     if (draftCurve) {
       const draft = document.createElementNS(svgNamespace, 'g');
       draft.classList.add('draft-curve');
       if (draftCurve.length >= 2) drawPieceShape(draft, 'curve', defaultRailCount, undefined, undefined, undefined, undefined, draftCurve);
-      drawCurvePoints(draft, draftCurve, false);
+      drawCurvePoints(draft, draftCurve);
       drawing.append(draft);
     }
     curveActions.hidden = !draftCurve;
@@ -177,15 +177,29 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     for (const button of palette) button.disabled = pieces.length >= pieceLimit;
   }
 
-  function drawCurvePoints(group: SVGGElement, points: readonly BoardPoint[], editable: boolean) {
-    points.forEach(({ x, y }, index) => {
-      const handle = document.createElementNS(svgNamespace, 'circle');
-      handle.classList.add('curve-point');
-      if (editable) handle.dataset.curvePoint = String(index);
-      handle.setAttribute('cx', String(x));
-      handle.setAttribute('cy', String(y));
-      handle.setAttribute('r', '2.5');
-      group.append(handle);
+  function drawCurvePoints(group: SVGGElement, points: readonly CurvePoint[], scale = 1) {
+    function handle(x: number, y: number, index: number, direction: number) {
+      const circle = document.createElementNS(svgNamespace, 'circle');
+      circle.classList.add(direction ? 'curve-tangent' : 'curve-point');
+      circle.dataset.curvePoint = String(index);
+      circle.dataset.direction = String(direction);
+      circle.setAttribute('cx', String(x * scale));
+      circle.setAttribute('cy', String(y * scale));
+      circle.setAttribute('r', direction ? '1.8' : '2.5');
+      group.append(circle);
+    }
+
+    points.forEach(({ x, y, tangent }, index) => {
+      if (tangent) {
+        const { x: dx, y: dy } = tangent;
+        const line = document.createElementNS(svgNamespace, 'path');
+        line.classList.add('curve-guide');
+        line.setAttribute('d', `M ${(x - dx) * scale} ${(y - dy) * scale} L ${(x + dx) * scale} ${(y + dy) * scale}`);
+        group.append(line);
+        handle(x - dx, y - dy, index, -1);
+        handle(x + dx, y + dy, index, 1);
+      }
+      handle(x, y, index, 0);
     });
   }
 
@@ -269,14 +283,17 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     onChange();
   }
 
-  function add(kind: PieceKind, point: BoardPoint, curve?: BoardPoint[]) {
+  function add(kind: PieceKind, point: BoardPoint, curve?: CurvePoint[]) {
     if (pieces.length >= pieceLimit) return;
     selected = { id: nextId++, kind, rotation: 0, size: 1.25, railCount: defaultRailCount, reliefHeight: defaultPieceHeight, ...point };
     if (kind === 'squarePatch') selected.squareSeed = crypto.getRandomValues(new Uint32Array(1))[0];
     pieces.push(selected);
     if (curve) {
       const { size } = selected;
-      selected.curve = curve.map(p => ({ x: (p.x - point.x) / size, y: (p.y - point.y) / size }));
+      selected.curve = curve.map(p => ({
+        x: (p.x - point.x) / size, y: (p.y - point.y) / size,
+        tangent: p.tangent && { x: p.tangent.x / size, y: p.tangent.y / size },
+      }));
       render();
       onChange();
     } else {
@@ -355,21 +372,28 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
 
   board.addEventListener('pointerdown', (event) => {
     if (event.button !== 0 || dragging || rotating || editingCurve) return;
+    const handle = (event.target as Element).closest<SVGCircleElement>('[data-curve-point]');
+    if ((draftCurve || selected?.kind === 'curve') && handle) {
+      event.preventDefault();
+      editingCurve = {
+        pointerId: event.pointerId, index: Number(handle.dataset.curvePoint),
+        direction: Number(handle.dataset.direction),
+      };
+      board.setPointerCapture(event.pointerId);
+      return;
+    }
     if (draftCurve) {
       const point = boardPoint(event);
       const x = gridCoordinate(point.x, width / 2, -moveMargin, width + moveMargin);
       const y = gridCoordinate(point.y, height / 2, -moveMargin, height + moveMargin);
       const last = draftCurve.at(-1);
-      if (!last || Math.hypot(x - last.x, y - last.y) > 0.1) draftCurve.push({ x, y });
+      if (!last || Math.hypot(x - last.x, y - last.y) > 0.1) {
+        draftCurve.push({ x, y });
+        editingCurve = { pointerId: event.pointerId, index: draftCurve.length - 1, direction: 1, creating: true };
+        board.setPointerCapture(event.pointerId);
+      }
       render();
       board.focus({ preventScroll: true });
-      return;
-    }
-    const handle = (event.target as Element).closest<SVGCircleElement>('[data-curve-point]');
-    if (selected?.kind === 'curve' && handle) {
-      event.preventDefault();
-      editingCurve = { pointerId: event.pointerId, index: Number(handle.dataset.curvePoint) };
-      board.setPointerCapture(event.pointerId);
       return;
     }
     if (selected && rotationHandle.contains(event.target as Node)) {
@@ -407,16 +431,30 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     render();
   });
   board.addEventListener('pointermove', (event) => {
-    if (selected?.kind === 'curve' && editingCurve?.pointerId === event.pointerId) {
+    if (editingCurve?.pointerId === event.pointerId) {
+      const curvePiece = selected?.kind === 'curve' ? selected : undefined;
+      const source = draftCurve ?? curvePiece?.curve ?? defaultCurve;
       const point = boardPoint(event);
-      const x = Math.max(-moveMargin, Math.min(width + moveMargin, point.x));
-      const y = Math.max(-moveMargin, Math.min(height + moveMargin, point.y));
-      const local = rotatePoint({ x: x - selected.x, y: y - selected.y }, -selected.rotation);
-      const points = [...(selected.curve ?? defaultCurve)];
-      points[editingCurve.index] = { x: local.x / selected.size, y: local.y / selected.size };
-      selected.curve = points;
+      const { index, direction, creating } = editingCurve;
+      const current = source[index];
+      const x = gridCoordinate(point.x, width / 2, -moveMargin, width + moveMargin);
+      const y = gridCoordinate(point.y, height / 2, -moveMargin, height + moveMargin);
+      const local = curvePiece
+        ? rotatePoint({ x: (x - curvePiece.x) / curvePiece.size, y: (y - curvePiece.y) / curvePiece.size }, -curvePiece.rotation)
+        : { x, y };
+      const offset = { x: local.x - current.x, y: local.y - current.y };
+      if (creating && !current.tangent && Math.hypot(offset.x, offset.y) < 1) return;
+      const points = [...source];
+      points[index] = direction
+        ? { ...current, tangent: { x: offset.x * direction, y: offset.y * direction } }
+        : { ...current, ...local };
+      if (draftCurve) {
+        draftCurve = points;
+      } else if (curvePiece) {
+        curvePiece.curve = points;
+        onChange();
+      }
       render();
-      onChange();
       return;
     }
     if (selected && rotating?.pointerId === event.pointerId) {
