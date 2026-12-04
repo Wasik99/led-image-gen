@@ -196,7 +196,10 @@ export function snapPiece(piece: LayoutPiece, others: LayoutPiece[], width: numb
   return best;
 }
 
-function distanceToPieceRail(kind: PieceKind, x: number, y: number, offsets: number[], halfLength: number, railHalfWidth: number): number {
+function distanceToPieceRail(kind: PieceKind, x: number, y: number, offsets: number[], halfLength: number, railHalfWidth: number, flatEnds: boolean): number {
+  if (flatEnds && (kind === 'straight' ? Math.abs(x) > halfLength : x > 8 || y > 8)) {
+    return railHalfWidth;
+  }
   function distanceToRail(offset: number) {
     if (kind === 'straight') return Math.hypot(Math.max(0, Math.abs(x) - halfLength), y - offset);
     const r = radius + offset;
@@ -231,7 +234,7 @@ export function createLayoutSurface(width: number, height: number, pieces: reado
     return {
       piece, offsets, railHalfWidth, extent: piece.size * (extent + railHalfWidth),
       halfLength: straightHalfLength * (piece.length ?? 1),
-      curveDistance: piece.kind === 'curve' ? prepareCurveDistance(points, offsets, railHalfWidth) : undefined,
+      curveDistance: piece.kind === 'curve' ? prepareCurveDistance(points, offsets, railHalfWidth, piece.railShape === 'rectangular') : undefined,
     };
   });
   return (sampleX: number, sampleY: number) => {
@@ -246,7 +249,7 @@ export function createLayoutSurface(width: number, height: number, pieces: reado
       const localX = local.x / piece.size, localY = local.y / piece.size;
       const distance = curveDistance
         ? curveDistance(localX, localY)
-        : distanceToPieceRail(piece.kind, localX, localY, offsets, halfLength, railHalfWidth);
+        : distanceToPieceRail(piece.kind, localX, localY, offsets, halfLength, railHalfWidth, piece.railShape === 'rectangular');
       elevation = Math.max(elevation, piece.reliefHeight * railProfile(distance, railHalfWidth, piece.railShape));
     }
     return elevation;

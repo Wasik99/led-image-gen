@@ -38,21 +38,44 @@ export function curveRail(points: readonly CurvePoint[], offset: number): BoardP
   return rail;
 }
 
-export function prepareCurveDistance(points: readonly CurvePoint[], offsets: number[], radius: number) {
+export function prepareCurveDistance(points: readonly CurvePoint[], offsets: number[], radius: number, flatEnds = false) {
+  function endPlane(point: CurvePoint, neighbor: CurvePoint, direction: number) {
+    const tangent = point.tangent;
+    const dx = tangent?.x || tangent?.y ? direction * tangent.x : neighbor.x - point.x;
+    const dy = tangent?.x || tangent?.y ? direction * tangent.y : neighbor.y - point.y;
+    return (x: number, y: number) => (x - point.x) * dx + (y - point.y) * dy < 0;
+  }
+  const last = points.length - 1;
+  const beforeStart = flatEnds ? endPlane(points[0], points[1], 1) : undefined;
+  const afterEnd = flatEnds ? endPlane(points[last], points[last - 1], -1) : undefined;
+
   interface Segment {
     a: BoardPoint;
     dx: number;
     dy: number;
     lengthSquared: number;
+    nearStart: boolean;
+    nearEnd: boolean;
   }
   const buckets = new Map<string, Segment[]>();
   const size = 4;
   for (const offset of offsets) {
     const rail = curveRail(points, offset);
+    const lengths = [0];
+    if (flatEnds) {
+      for (let i = 1; i < rail.length; i++) {
+        lengths.push(lengths[i - 1] + Math.hypot(rail[i].x - rail[i - 1].x, rail[i].y - rail[i - 1].y));
+      }
+    }
+    const total = lengths.at(-1)!;
     for (let i = 1; i < rail.length; i++) {
       const a = rail[i - 1], b = rail[i];
       const dx = b.x - a.x, dy = b.y - a.y;
-      const segment = { a, dx, dy, lengthSquared: dx * dx + dy * dy };
+      const segment = {
+        a, dx, dy, lengthSquared: dx * dx + dy * dy,
+        nearStart: flatEnds && lengths[i - 1] <= 2 * radius,
+        nearEnd: flatEnds && total - lengths[i] <= 2 * radius,
+      };
       const x0 = Math.floor((Math.min(a.x, b.x) - radius) / size);
       const x1 = Math.floor((Math.max(a.x, b.x) + radius) / size);
       const y0 = Math.floor((Math.min(a.y, b.y) - radius) / size);
@@ -70,7 +93,11 @@ export function prepareCurveDistance(points: readonly CurvePoint[], offsets: num
     const bucket = buckets.get(`${Math.floor(x / size)},${Math.floor(y / size)}`);
     if (!bucket) return radius;
     let closest = radius * radius;
-    for (const { a, dx, dy, lengthSquared } of bucket) {
+    const pastStart = beforeStart?.(x, y);
+    const pastEnd = afterEnd?.(x, y);
+    for (const { a, dx, dy, lengthSquared, nearStart, nearEnd } of bucket) {
+      // Clip near each cap without cutting other parts of a curve that loops back.
+      if ((nearStart && pastStart) || (nearEnd && pastEnd)) continue;
       const px = x - a.x, py = y - a.y;
       const t = lengthSquared ? Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSquared)) : 0;
       closest = Math.min(closest, (px - t * dx) ** 2 + (py - t * dy) ** 2);
