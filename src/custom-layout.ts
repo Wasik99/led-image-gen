@@ -235,7 +235,11 @@ function railProfile(distance: number, halfWidth: number, shape: RailShape = 'po
   const ratio = distance / halfWidth;
   if (ratio >= 1) return 0;
   if (shape === 'rectangular') return 1;
-  if (shape === 'oval') return Math.sqrt(1 - ratio * ratio);
+  if (shape === 'oval') {
+    const ellipse = 1 - ratio * ratio;
+    // Keep the rounded crown, but blend the sides and end caps into the base with zero slope.
+    return Math.sqrt(ellipse) * ellipse / (ellipse + 0.18 * ratio * ratio);
+  }
   return (1 + Math.cos(Math.PI * ratio)) / 2;
 }
 
