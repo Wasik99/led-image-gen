@@ -1,5 +1,5 @@
 import { defaultCurve, type CurvePoint } from './bezier-rails';
-import { boardScale, circleRadius, connectedPieces, defaultPieceHeight, pieceBoardScale, pieceHitWidth, railPath, railPaths, railWidthFor, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind } from './custom-layout';
+import { boardScale, circleRadius, connectedPieces, defaultPieceHeight, pieceBoardScale, pieceHitWidth, railPath, railPaths, railWidthFor, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind, type RailShape } from './custom-layout';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const pieceLimit = 24;
@@ -87,6 +87,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   const reliefHeightLabel = panel.querySelector<HTMLElement>('#piece-relief-height-label')!;
   const railCount = panel.querySelector<HTMLInputElement>('#piece-rail-count')!;
   const railWidth = panel.querySelector<HTMLInputElement>('#piece-rail-width')!;
+  const railShape = panel.querySelector<HTMLSelectElement>('#piece-rail-shape')!;
   const railGap = panel.querySelector<HTMLInputElement>('#piece-rail-gap')!;
   const groupSize = panel.querySelector<HTMLElement>('#piece-group-size')!;
   const palette = [...panel.querySelectorAll<HTMLButtonElement>('[data-piece-kind]')];
@@ -178,7 +179,8 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     reliefHeight.disabled = !edited;
     size.disabled = selected?.kind !== 'circle';
     railCount.disabled = !draftCurve && selected?.kind !== 'straight' && selected?.kind !== 'corner' && selected?.kind !== 'curve';
-    railWidth.disabled = railGap.disabled = railCount.disabled;
+    railWidth.disabled = railGap.disabled = railShape.disabled = railCount.disabled;
+    railShape.value = edited?.railShape ?? 'pointed';
     reliefHeightLabel.textContent = railCount.disabled ? 'Wysokość reliefu (mm)' : 'Wysokość pasa (mm)';
     railWidth.value = edited && !railWidth.disabled ? String(Math.round((edited.railWidth ?? 1) * 100)) : '';
     railGap.value = edited && !railGap.disabled ? String(Math.round((edited.railGap ?? 1) * 100)) : '';
@@ -444,7 +446,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       dragging = {
         pointerId: event.pointerId,
         offset: { x: point.x - selected.x, y: point.y - selected.y },
-        dimensions: { size: selected.size, railCount: selected.railCount, reliefHeight: selected.reliefHeight, railWidth: selected.railWidth, railGap: selected.railGap },
+        dimensions: { size: selected.size, railCount: selected.railCount, reliefHeight: selected.reliefHeight, railWidth: selected.railWidth, railGap: selected.railGap, railShape: selected.railShape },
         group,
         minDelta: {
           x: Math.min(0, -moveMargin - Math.min(...group.map(({ origin }) => origin.x))),
@@ -534,6 +536,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
         ...draftDimensions,
         railCount: railCount.valueAsNumber, reliefHeight: reliefHeight.valueAsNumber,
         railWidth: railWidth.valueAsNumber / 100, railGap: railGap.valueAsNumber / 100,
+        railShape: railShape.value as RailShape,
       };
       render();
       onChange();
@@ -554,6 +557,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       if (!railWidth.disabled) {
         piece.railWidth = railWidth.valueAsNumber / 100;
         piece.railGap = railGap.valueAsNumber / 100;
+        piece.railShape = railShape.value as RailShape;
       }
     }
     joint = undefined;
@@ -587,6 +591,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   railCount.addEventListener('change', updateDimensions);
   railWidth.addEventListener('change', updateDimensions);
   railGap.addEventListener('change', updateDimensions);
+  railShape.addEventListener('change', updateDimensions);
   reliefHeight.addEventListener('change', updateDimensions);
 
   copy.addEventListener('click', () => {

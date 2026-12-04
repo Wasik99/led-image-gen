@@ -138,7 +138,7 @@ select:focus-visible { outline: 2px solid var(--accent); }
 .piece-settings label { display: grid; gap: 3px; }
 .piece-setting-slot { display: grid; width: 100%; }
 .piece-setting-slot label { grid-area: 1 / 1; }
-.piece-settings .rail-setting:has(> input:disabled) { visibility: hidden; }
+.piece-settings .rail-setting:has(> :disabled) { visibility: hidden; }
 .piece-settings input { width: 86px; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
 .piece-settings input:focus-visible { outline: 2px solid var(--accent); }
 

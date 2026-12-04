@@ -38,7 +38,7 @@ export function curveRail(points: readonly CurvePoint[], offset: number): BoardP
   return rail;
 }
 
-export function prepareCurveRelief(points: readonly CurvePoint[], offsets: number[], radius: number) {
+export function prepareCurveDistance(points: readonly CurvePoint[], offsets: number[], radius: number) {
   interface Segment {
     a: BoardPoint;
     dx: number;
@@ -68,13 +68,13 @@ export function prepareCurveRelief(points: readonly CurvePoint[], offsets: numbe
 
   return (x: number, y: number) => {
     const bucket = buckets.get(`${Math.floor(x / size)},${Math.floor(y / size)}`);
-    if (!bucket) return 0;
+    if (!bucket) return radius;
     let closest = radius * radius;
     for (const { a, dx, dy, lengthSquared } of bucket) {
       const px = x - a.x, py = y - a.y;
       const t = lengthSquared ? Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSquared)) : 0;
       closest = Math.min(closest, (px - t * dx) ** 2 + (py - t * dy) ** 2);
     }
-    return (1 + Math.cos(Math.PI * Math.sqrt(closest) / radius)) / 2;
+    return Math.sqrt(closest);
   };
 }

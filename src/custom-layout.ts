@@ -1,14 +1,17 @@
-import { curveRail, defaultCurve, prepareCurveRelief, type CurvePoint } from './bezier-rails';
+import { curveRail, defaultCurve, prepareCurveDistance, type CurvePoint } from './bezier-rails';
 import { createRandomSquares } from './random-squares';
 
 export type PieceKind = 'straight' | 'corner' | 'circle' | 'squarePatch' | 'curve';
 export interface BoardPoint { x: number; y: number }
+export type RailShape = 'pointed' | 'oval' | 'rectangular';
+
 export interface PieceDimensions {
   size: number;
   railCount: number;
   reliefHeight: number;
   railWidth?: number;
   railGap?: number;
+  railShape?: RailShape;
 }
 
 export interface LayoutPiece extends BoardPoint, PieceDimensions {
@@ -171,7 +174,7 @@ export function snapPiece(piece: LayoutPiece, others: LayoutPiece[], width: numb
   const originalEnds = pieceEndpoints(piece);
   for (const other of others) {
     if (other.id === piece.id) continue;
-    const dimensions = { size: other.size, railCount: other.railCount, reliefHeight: other.reliefHeight, railWidth: other.railWidth, railGap: other.railGap };
+    const dimensions = { size: other.size, railCount: other.railCount, reliefHeight: other.reliefHeight, railWidth: other.railWidth, railGap: other.railGap, railShape: other.railShape };
     const adjustedEnds = pieceEndpoints({ ...piece, ...dimensions });
     for (const joint of pieceEndpoints(other)) {
       for (const [index, end] of adjustedEnds.entries()) {
@@ -193,7 +196,7 @@ export function snapPiece(piece: LayoutPiece, others: LayoutPiece[], width: numb
   return best;
 }
 
-function reliefForPiece(kind: PieceKind, x: number, y: number, offsets: number[], halfLength: number, railHalfWidth: number): number {
+function distanceToPieceRail(kind: PieceKind, x: number, y: number, offsets: number[], halfLength: number, railHalfWidth: number): number {
   function distanceToRail(offset: number) {
     if (kind === 'straight') return Math.hypot(Math.max(0, Math.abs(x) - halfLength), y - offset);
     const r = radius + offset;
@@ -205,7 +208,15 @@ function reliefForPiece(kind: PieceKind, x: number, y: number, offsets: number[]
 
   let distance = railHalfWidth;
   for (const offset of offsets) distance = Math.min(distance, distanceToRail(offset));
-  return distance < railHalfWidth ? (1 + Math.cos(Math.PI * distance / railHalfWidth)) / 2 : 0;
+  return distance;
+}
+
+function railProfile(distance: number, halfWidth: number, shape: RailShape = 'pointed') {
+  const ratio = distance / halfWidth;
+  if (ratio >= 1) return 0;
+  if (shape === 'rectangular') return 1;
+  if (shape === 'oval') return Math.sqrt(1 - ratio * ratio);
+  return (1 + Math.cos(Math.PI * ratio)) / 2;
 }
 
 export function createLayoutSurface(width: number, height: number, pieces: readonly LayoutPiece[]) {
@@ -220,21 +231,23 @@ export function createLayoutSurface(width: number, height: number, pieces: reado
     return {
       piece, offsets, railHalfWidth, extent: piece.size * (extent + railHalfWidth),
       halfLength: straightHalfLength * (piece.length ?? 1),
-      curveRelief: piece.kind === 'curve' ? prepareCurveRelief(points, offsets, railHalfWidth) : undefined,
+      curveDistance: piece.kind === 'curve' ? prepareCurveDistance(points, offsets, railHalfWidth) : undefined,
     };
   });
   return (sampleX: number, sampleY: number) => {
     const x = sampleX / scale;
     const y = (height - sampleY) / scale;
     let elevation = 0;
-    for (const { piece, offsets, extent, halfLength, curveRelief, railHalfWidth } of prepared) {
+    for (const { piece, offsets, extent, halfLength, curveDistance, railHalfWidth } of prepared) {
       const dx = x - piece.x;
       const dy = y - piece.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) > extent * Math.SQRT2) continue;
       const local = rotatePoint({ x: dx, y: dy }, -piece.rotation);
       const localX = local.x / piece.size, localY = local.y / piece.size;
-      const relief = curveRelief ? curveRelief(localX, localY) : reliefForPiece(piece.kind, localX, localY, offsets, halfLength, railHalfWidth);
-      elevation = Math.max(elevation, piece.reliefHeight * relief);
+      const distance = curveDistance
+        ? curveDistance(localX, localY)
+        : distanceToPieceRail(piece.kind, localX, localY, offsets, halfLength, railHalfWidth);
+      elevation = Math.max(elevation, piece.reliefHeight * railProfile(distance, railHalfWidth, piece.railShape));
     }
     return elevation;
   };
