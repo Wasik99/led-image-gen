@@ -5,6 +5,7 @@ const svgNamespace = 'http://www.w3.org/2000/svg';
 const pieceLimit = 24;
 const boardPadding = 30;
 const defaultRailCount = 5;
+const defaultDraftDimensions: PieceDimensions = { size: 1.25, railCount: defaultRailCount, reliefHeight: defaultPieceHeight };
 const moveMargin = 24;
 const gridStep = 5;
 
@@ -98,6 +99,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   let joint: BoardPoint | undefined;
   let dragging: DragState | undefined;
   let draftCurve: CurvePoint[] | undefined;
+  let draftDimensions = defaultDraftDimensions;
   let editingCurve: { pointerId: number; index: number; direction: number; creating?: boolean } | undefined;
   let rotating: { pointerId: number; angle: number; members: RotationMember[]; moved: boolean } | undefined;
 
@@ -157,7 +159,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       if (piece) {
         const rails = document.createElementNS(svgNamespace, 'g');
         rails.setAttribute('transform', `translate(${piece.x} ${piece.y}) scale(${piece.size})`);
-        drawPieceShape(rails, 'curve', piece.railCount, undefined, undefined, undefined, undefined, piece.curve);
+        drawPieceShape(rails, 'curve', piece.railCount, undefined, undefined, undefined, undefined, piece.curve, piece.railWidth, piece.railGap);
         draft.append(rails);
       }
       drawCurvePoints(draft, draftCurve);
@@ -171,21 +173,23 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       marker.setAttribute('cx', String(joint.x));
       marker.setAttribute('cy', String(joint.y));
     }
-    remove.disabled = reliefHeight.disabled = !selected;
+    const edited = draftCurve ? draftDimensions : selected;
+    remove.disabled = !selected;
+    reliefHeight.disabled = !edited;
     size.disabled = selected?.kind !== 'circle';
-    railCount.disabled = selected?.kind !== 'straight' && selected?.kind !== 'corner' && selected?.kind !== 'curve';
+    railCount.disabled = !draftCurve && selected?.kind !== 'straight' && selected?.kind !== 'corner' && selected?.kind !== 'curve';
     railWidth.disabled = railGap.disabled = railCount.disabled;
     reliefHeightLabel.textContent = railCount.disabled ? 'Wysokość reliefu (mm)' : 'Wysokość pasa (mm)';
-    railWidth.value = selected && !railWidth.disabled ? String(Math.round((selected.railWidth ?? 1) * 100)) : '';
-    railGap.value = selected && !railGap.disabled ? String(Math.round((selected.railGap ?? 1) * 100)) : '';
+    railWidth.value = edited && !railWidth.disabled ? String(Math.round((edited.railWidth ?? 1) * 100)) : '';
+    railGap.value = edited && !railGap.disabled ? String(Math.round((edited.railGap ?? 1) * 100)) : '';
     length.disabled = selected?.kind !== 'straight';
     patchWidth.disabled = patchLength.disabled = selected?.kind !== 'squarePatch';
     patchWidth.value = patchWidth.disabled ? '' : String(selected?.squareColumns ?? squarePatch.columns);
     patchLength.value = patchLength.disabled ? '' : String(selected?.squareRows ?? squarePatch.rows);
     length.value = selected?.kind === 'straight' ? String(Math.round((selected.length ?? 1) * 100)) : '';
     size.value = selected && !size.disabled ? String(Math.round(selected.size * 100)) : '';
-    reliefHeight.value = selected ? String(selected.reliefHeight) : '';
-    railCount.value = selected && !railCount.disabled ? String(selected.railCount) : '';
+    reliefHeight.value = edited ? String(edited.reliefHeight) : '';
+    railCount.value = edited && !railCount.disabled ? String(edited.railCount) : '';
     groupSize.textContent = groupPieces.length > 1 ? `Elementy w połączonej grupie: ${groupPieces.length}` : '';
     updateCopyButton();
     for (const button of palette) button.disabled = pieces.length >= pieceLimit;
@@ -222,6 +226,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     if (!draftCurve) {
       selected = undefined;
       joint = undefined;
+      draftDimensions = defaultDraftDimensions;
       draftCurve = first ? [first] : [];
       render();
       onChange();
@@ -237,10 +242,9 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
     const x = (bounds.left + bounds.right) / 2;
     const y = (bounds.top + bounds.bottom) / 2;
-    const size = 1.25;
+    const { size } = draftDimensions;
     return {
-      id: nextId, kind: 'curve', rotation: 0, x, y, size,
-      railCount: defaultRailCount, reliefHeight: defaultPieceHeight,
+      ...draftDimensions, id: nextId, kind: 'curve', rotation: 0, x, y,
       curve: draftCurve.map(p => ({
         x: (p.x - x) / size, y: (p.y - y) / size,
         tangent: p.tangent && { x: p.tangent.x / size, y: p.tangent.y / size },
@@ -520,11 +524,22 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   });
 
   function updateDimensions() {
-    if (!selected) return;
+    if (!selected && !draftCurve) return;
     if (!size.checkValidity() || !railCount.checkValidity() || !reliefHeight.checkValidity() || !railWidth.checkValidity() || !railGap.checkValidity()) {
       render();
       return;
     }
+    if (draftCurve) {
+      draftDimensions = {
+        ...draftDimensions,
+        railCount: railCount.valueAsNumber, reliefHeight: reliefHeight.valueAsNumber,
+        railWidth: railWidth.valueAsNumber / 100, railGap: railGap.valueAsNumber / 100,
+      };
+      render();
+      onChange();
+      return;
+    }
+    if (!selected) return;
     const newSize = size.disabled ? selected.size : size.valueAsNumber / 100;
     const newRailCount = railCount.disabled ? selected.railCount : railCount.valueAsNumber;
     const group = connectedPieces(selected, pieces);

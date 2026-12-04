@@ -196,9 +196,10 @@ select:focus-visible { outline: 2px solid var(--accent); }
 
 #layout-board.drawing-curve, #layout-board.drawing-curve path { cursor: crosshair; }
 #layout-board .draft-curve { opacity: .73; pointer-events: none; }
-#curve-drawing-actions button { margin-top: 6px; font-size: .8rem; padding: 6px 8px; }
-
-#curve-drawing-actions { position: absolute; inset: 10px; z-index: 1; background: #202324; }
+.editor-actions, #curve-drawing-actions { grid-area: 1 / 1; }
+.editor-inspector:has(#curve-drawing-actions:not([hidden])) .editor-actions { visibility: hidden; }
+#curve-drawing-actions:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+#curve-drawing-actions button { padding: 6px 4px; font-size: .75rem; justify-content: center; }
 
 #layout-editor .curve-point, #layout-editor .curve-tangent { pointer-events: all; }
 #layout-editor .curve-tangent { fill: #f0bf7a; stroke: #202324; stroke-width: .5; cursor: grab; }
