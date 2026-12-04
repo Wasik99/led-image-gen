@@ -1,3 +1,4 @@
+import { defaultCurve } from './bezier-rails';
 import { boardScale, circleRadius, connectedPieces, defaultPieceHeight, pieceBoardScale, pieceHitWidth, railPath, railPaths, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind } from './custom-layout';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -22,7 +23,7 @@ interface RotationMember {
   rotation: number;
 }
 
-function drawPieceShape(parent: SVGElement, kind: PieceKind, railCount: number, length?: number, squareSeed = 1, columns = squarePatch.columns, rows = squarePatch.rows) {
+function drawPieceShape(parent: SVGElement, kind: PieceKind, railCount: number, length?: number, squareSeed = 1, columns = squarePatch.columns, rows = squarePatch.rows, curve?: readonly BoardPoint[]) {
   if (kind === 'circle') {
     const disc = document.createElementNS(svgNamespace, 'circle');
     disc.classList.add('piece-disc');
@@ -50,7 +51,7 @@ function drawPieceShape(parent: SVGElement, kind: PieceKind, railCount: number, 
     }
     return;
   }
-  for (const path of railPaths({ kind, railCount, length })) {
+  for (const path of railPaths({ kind, railCount, length, curve })) {
     const rail = document.createElementNS(svgNamespace, 'path');
     rail.classList.add('piece-rail');
     rail.setAttribute('d', path);
@@ -89,6 +90,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   let selected: LayoutPiece | undefined;
   let joint: BoardPoint | undefined;
   let dragging: DragState | undefined;
+  let editingCurve: { pointerId: number; index: number } | undefined;
   let rotating: { pointerId: number; angle: number; members: RotationMember[]; moved: boolean } | undefined;
 
   function movingGroup(piece: LayoutPiece) {
@@ -114,14 +116,14 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       group.classList.toggle('selected', piece === selected);
       group.classList.toggle('connected', connected.has(piece));
       group.setAttribute('transform', `translate(${piece.x} ${piece.y}) rotate(${piece.rotation}) scale(${pieceBoardScale(piece, millimetersPerUnit)})`);
-      if (piece.kind === 'straight' || piece.kind === 'corner') {
+      if (piece.kind === 'straight' || piece.kind === 'corner' || piece.kind === 'curve') {
         const hitArea = document.createElementNS(svgNamespace, 'path');
         hitArea.classList.add('piece-hit-area');
-        hitArea.setAttribute('d', railPath(piece.kind, 0, piece.length));
+        hitArea.setAttribute('d', railPath(piece.kind, 0, piece.length, piece.curve));
         hitArea.setAttribute('stroke-width', String(pieceHitWidth(piece.railCount)));
         group.append(hitArea);
       }
-      drawPieceShape(group, piece.kind, piece.railCount, piece.length, piece.squareSeed, piece.squareColumns, piece.squareRows);
+      drawPieceShape(group, piece.kind, piece.railCount, piece.length, piece.squareSeed, piece.squareColumns, piece.squareRows, piece.curve);
       drawing.append(group);
       if (piece === selected && piece.kind !== 'circle') {
         const bounds = group.getBBox();
@@ -133,6 +135,26 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
         rotationHandle.style.display = '';
       }
     }
+    if (selected?.kind === 'curve') {
+      const controls = document.createElementNS(svgNamespace, 'g');
+      controls.setAttribute('transform', `translate(${selected.x} ${selected.y}) rotate(${selected.rotation})`);
+      const { size, curve = defaultCurve } = selected;
+      const points = curve.map(({ x, y }) => ({ x: x * size, y: y * size }));
+      const guide = document.createElementNS(svgNamespace, 'path');
+      guide.classList.add('curve-guide');
+      guide.setAttribute('d', `M ${points[0].x} ${points[0].y} L ${points[1].x} ${points[1].y} M ${points[2].x} ${points[2].y} L ${points[3].x} ${points[3].y}`);
+      controls.append(guide);
+      points.forEach(({ x, y }, index) => {
+        const handle = document.createElementNS(svgNamespace, 'circle');
+        handle.classList.add('curve-point');
+        handle.dataset.curvePoint = String(index);
+        handle.setAttribute('cx', String(x));
+        handle.setAttribute('cy', String(y));
+        handle.setAttribute('r', index === 0 || index === 3 ? '2.7' : '2.2');
+        controls.append(handle);
+      });
+      drawing.append(controls);
+    }
     marker.style.display = joint ? '' : 'none';
     if (joint) {
       marker.setAttribute('cx', String(joint.x));
@@ -140,7 +162,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     }
     remove.disabled = reliefHeight.disabled = !selected;
     size.disabled = !selected || selected.kind === 'squarePatch';
-    railCount.disabled = selected?.kind !== 'straight' && selected?.kind !== 'corner';
+    railCount.disabled = selected?.kind !== 'straight' && selected?.kind !== 'corner' && selected?.kind !== 'curve';
     length.disabled = selected?.kind !== 'straight';
     patchWidth.disabled = patchLength.disabled = selected?.kind !== 'squarePatch';
     patchWidth.value = patchWidth.disabled ? '' : String(selected?.squareColumns ?? squarePatch.columns);
@@ -208,7 +230,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   for (const button of palette) {
     const kind = button.dataset.pieceKind as PieceKind;
     const icon = document.createElementNS(svgNamespace, 'svg');
-    icon.setAttribute('viewBox', '-20 -20 40 40');
+    icon.setAttribute('viewBox', kind === 'curve' ? '-27 -27 54 54' : '-20 -20 40 40');
     icon.setAttribute('aria-hidden', 'true');
     drawPieceShape(icon, kind, defaultRailCount);
     button.append(icon);
@@ -226,9 +248,9 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   });
   board.addEventListener('drop', (event) => {
     const kind = event.dataTransfer?.getData('application/x-led-piece');
-    if (kind !== 'straight' && kind !== 'corner' && kind !== 'circle' && kind !== 'squarePatch') return;
+    if (!kind || !palette.some(button => button.dataset.pieceKind === kind)) return;
     event.preventDefault();
-    add(kind, boardPoint(event));
+    add(kind as PieceKind, boardPoint(event));
   });
 
   function pointerAngle(point: BoardPoint, piece: LayoutPiece) {
@@ -266,7 +288,14 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   });
 
   board.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || dragging || rotating) return;
+    if (event.button !== 0 || dragging || rotating || editingCurve) return;
+    const handle = (event.target as Element).closest<SVGCircleElement>('[data-curve-point]');
+    if (selected?.kind === 'curve' && handle) {
+      event.preventDefault();
+      editingCurve = { pointerId: event.pointerId, index: Number(handle.dataset.curvePoint) };
+      board.setPointerCapture(event.pointerId);
+      return;
+    }
     if (selected && rotationHandle.contains(event.target as Node)) {
       event.preventDefault();
       rotating = {
@@ -302,6 +331,18 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     render();
   });
   board.addEventListener('pointermove', (event) => {
+    if (selected?.kind === 'curve' && editingCurve?.pointerId === event.pointerId) {
+      const point = boardPoint(event);
+      const x = Math.max(-moveMargin, Math.min(width + moveMargin, point.x));
+      const y = Math.max(-moveMargin, Math.min(height + moveMargin, point.y));
+      const local = rotatePoint({ x: x - selected.x, y: y - selected.y }, -selected.rotation);
+      const points = [...(selected.curve ?? defaultCurve)];
+      points[editingCurve.index] = { x: local.x / selected.size, y: local.y / selected.size };
+      selected.curve = points;
+      render();
+      onChange();
+      return;
+    }
     if (selected && rotating?.pointerId === event.pointerId) {
       const angle = pointerAngle(boardPoint(event), selected) - rotating.angle;
       const steps = Math.round(angle / 30);
@@ -336,6 +377,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   board.addEventListener('lostpointercapture', (event) => {
     if (dragging?.pointerId === event.pointerId) dragging = undefined;
     if (rotating?.pointerId === event.pointerId) rotating = undefined;
+    if (editingCurve?.pointerId === event.pointerId) editingCurve = undefined;
   });
 
   function updateDimensions() {

@@ -206,7 +206,7 @@ export function generateTiles(
 
   if ('createSurface' in surface) {
     const pieces = settings.customPieces ?? [];
-    const hasCustomCurve = pattern === 'customLayout' && pieces.some(piece => piece.kind === 'corner');
+    const hasCustomCurve = pattern === 'customLayout' && pieces.some(piece => piece.kind === 'corner' || piece.kind === 'curve');
     let shortSideSteps = hasCustomCurve ? CUSTOM_CURVE_STEPS_SHORT_SIDE : SURFACE_STEPS_SHORT_SIDE;
     if (pattern === 'yarn') {
       shortSideSteps = YARN_STEPS_SHORT_SIDE * Math.max(1, 100 / (settings.yarnScale ?? 100));
