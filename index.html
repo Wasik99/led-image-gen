@@ -29,9 +29,9 @@
                 <button data-piece-kind="corner" draggable="true" type="button" aria-label="Zakręt 90°" title="Zakręt 90°"></button>
                 <button data-piece-kind="circle" draggable="true" type="button" aria-label="Koło" title="Koło"></button>
                 <button data-piece-kind="squarePatch" draggable="true" type="button" aria-label="Prostokąt z losowymi kwadratami" title="Prostokąt z losowymi kwadratami"></button>
-                <button data-piece-kind="curve" draggable="true" type="button" aria-label="Krzywa Béziera" title="Krzywa Béziera"></button>
+                <button data-piece-kind="curve" draggable="true" type="button" aria-label="Rysuj krzywą" title="Rysuj krzywą"></button>
               </div>
-              <svg id="layout-board" aria-label="Plansza do układania pasów" viewBox="-30 -30 160 160">
+              <svg id="layout-board" tabindex="-1" aria-label="Plansza do układania pasów" viewBox="-30 -30 160 160">
                 <defs>
                   <pattern id="layout-grid-pattern" patternUnits="userSpaceOnUse">
                     <path class="layout-grid-line" />
@@ -55,6 +55,11 @@
                   <button id="remove-piece" type="button" aria-label="Usuń element" title="Usuń element">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M6 7l1 13h10l1-13M9 7V4h6v3M10 11v5m4-5v5"/></svg>
                   </button>
+                </div>
+                <div id="curve-drawing-actions" hidden>
+                  <p class="hint">Klikaj na planszy, żeby dodawać punkty krzywej.</p>
+                  <button id="finish-curve" type="button" disabled>Zakończ krzywą</button>
+                  <button id="cancel-curve" type="button">Anuluj</button>
                 </div>
                 <div class="piece-settings">
                   <label>Rozmiar (%) <input id="piece-size" type="number" min="85" max="250" step="1" required disabled /></label>

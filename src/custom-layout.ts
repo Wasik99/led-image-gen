@@ -201,7 +201,7 @@ export function createLayoutSurface(width: number, height: number, pieces: reado
     const offsets = railOffsets(piece.railCount);
     const points = piece.curve ?? defaultCurve;
     const extent = piece.kind === 'curve'
-      ? Math.max(...points.map(point => Math.max(Math.abs(point.x), Math.abs(point.y)))) + Math.max(...offsets)
+      ? curveRail(points, 0).reduce((max, point) => Math.max(max, Math.abs(point.x), Math.abs(point.y)), 0) + Math.max(...offsets)
       : Math.max(straightHalfLength * (piece.length ?? 1), 8 + Math.max(...offsets));
     return {
       piece, offsets, extent: piece.size * (extent + railHalfWidth),
