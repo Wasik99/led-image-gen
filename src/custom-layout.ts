@@ -55,6 +55,14 @@ export function squarePatchCells(seed: number, columns: number, rows: number, ce
 const defaultRailWidth = 2.4;
 const defaultRailGap = 1.1;
 
+export const maxRailWidthPercent = 300;
+
+export function cornerRailWidthLimit(count: number, gap: number) {
+  // Leave clearance between the innermost edge and the center of the bend.
+  const available = 2 * radius - 0.2 - (count - 1) * defaultRailGap * gap;
+  return Math.min(maxRailWidthPercent, Math.floor(100 * available / (count * defaultRailWidth)));
+}
+
 export function railWidthFor(piece: Pick<PieceDimensions, 'railWidth'>) {
   return defaultRailWidth * (piece.railWidth ?? 1);
 }
@@ -175,6 +183,8 @@ export function snapPiece(piece: LayoutPiece, others: LayoutPiece[], width: numb
   for (const other of others) {
     if (other.id === piece.id) continue;
     const dimensions = { size: other.size, railCount: other.railCount, reliefHeight: other.reliefHeight, railWidth: other.railWidth, railGap: other.railGap, railShape: other.railShape };
+    if (piece.kind === 'corner' && (dimensions.railWidth ?? 1) * 100 >
+      cornerRailWidthLimit(dimensions.railCount, dimensions.railGap ?? 1) + 1e-6) continue;
     const adjustedEnds = pieceEndpoints({ ...piece, ...dimensions });
     for (const joint of pieceEndpoints(other)) {
       for (const [index, end] of adjustedEnds.entries()) {

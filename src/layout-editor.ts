@@ -1,5 +1,5 @@
 import { defaultCurve, type CurvePoint } from './bezier-rails';
-import { boardScale, circleRadius, connectedPieces, defaultPieceHeight, pieceBoardScale, pieceHitWidth, railPath, railPaths, railWidthFor, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind, type RailShape } from './custom-layout';
+import { boardScale, circleRadius, connectedPieces, cornerRailWidthLimit, defaultPieceHeight, maxRailWidthPercent, pieceBoardScale, pieceHitWidth, railPath, railPaths, railWidthFor, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind, type RailShape } from './custom-layout';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const pieceLimit = 24;
@@ -181,6 +181,11 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     railCount.disabled = !draftCurve && selected?.kind !== 'straight' && selected?.kind !== 'corner' && selected?.kind !== 'curve';
     railWidth.disabled = railGap.disabled = railShape.disabled = railCount.disabled;
     railShape.value = edited?.railShape ?? 'pointed';
+    reliefHeight.max = railCount.disabled ? '30' : '60';
+    railWidth.max = String(edited && groupPieces.some(piece => piece.kind === 'corner')
+      ? cornerRailWidthLimit(edited.railCount, edited.railGap ?? 1)
+      : maxRailWidthPercent);
+    railWidth.title = `Maksymalna szerokość dla tego układu: ${railWidth.max}%`;
     reliefHeightLabel.textContent = railCount.disabled ? 'Wysokość reliefu (mm)' : 'Wysokość pasa (mm)';
     railWidth.value = edited && !railWidth.disabled ? String(Math.round((edited.railWidth ?? 1) * 100)) : '';
     railGap.value = edited && !railGap.disabled ? String(Math.round((edited.railGap ?? 1) * 100)) : '';
@@ -546,6 +551,9 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     const newSize = size.disabled ? selected.size : size.valueAsNumber / 100;
     const newRailCount = railCount.disabled ? selected.railCount : railCount.valueAsNumber;
     const group = connectedPieces(selected, pieces);
+    const widthLimit = group.some(piece => piece.kind === 'corner')
+      ? cornerRailWidthLimit(newRailCount, railGap.valueAsNumber / 100)
+      : maxRailWidthPercent;
     const factor = newSize / selected.size;
     const anchor = { x: selected.x, y: selected.y };
     for (const piece of group) {
@@ -555,7 +563,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       piece.railCount = newRailCount;
       piece.reliefHeight = reliefHeight.valueAsNumber;
       if (!railWidth.disabled) {
-        piece.railWidth = railWidth.valueAsNumber / 100;
+        piece.railWidth = Math.min(railWidth.valueAsNumber, widthLimit) / 100;
         piece.railGap = railGap.valueAsNumber / 100;
         piece.railShape = railShape.value as RailShape;
       }
