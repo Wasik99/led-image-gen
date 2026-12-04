@@ -123,7 +123,7 @@ function getLayoutWorker() {
 
 function displayTiles(result: Tile[], width: number, height: number, side: number) {
   tiles = result;
-  download.disabled = tiles.length === 0;
+  download.disabled = tiles.length === 0 || (patternInput.value === 'customLayout' && editor.isDrawingCurve);
   count.textContent = tiles.length ? String(tiles.length) : '—';
   info.textContent = tiles.length
     ? `${width} × ${height} mm · Siatka ${width / side} × ${height / side}`
@@ -172,11 +172,11 @@ function renderLayout() {
   waveHeightValue.value = `${waveSettings.maxHeight} mm`;
   waveDensityValue.value = String(waveSettings.density);
   const settings = {
-    wave: waveSettings, random, arches, yarnScale: yarnScale.valueAsNumber, yarnHeight: yarnHeight.valueAsNumber, customPieces: editor.pieces,
+    wave: waveSettings, random, arches, yarnScale: yarnScale.valueAsNumber, yarnHeight: yarnHeight.valueAsNumber, customPieces: editor.previewPieces,
     invertCustomRelief: invertCustomRelief.checked, grooves: grooves.checked,
   };
   if (side && pattern === 'customLayout' && getLayoutWorker()) {
-    queuedPreview = { revision, width, height, side, settings: { ...settings, customPieces: editor.pieces.map(piece => ({ ...piece })) } };
+    queuedPreview = { revision, width, height, side, settings: { ...settings, customPieces: settings.customPieces.map(piece => ({ ...piece })) } };
     download.disabled = true;
     count.textContent = String((width / side) * (height / side));
     info.textContent = 'Aktualizowanie podglądu 3D…';

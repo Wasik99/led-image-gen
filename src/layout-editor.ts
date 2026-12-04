@@ -1,5 +1,5 @@
 import { defaultCurve, type CurvePoint } from './bezier-rails';
-import { boardScale, circleRadius, connectedPieces, defaultPieceHeight, pieceBoardScale, pieceHitWidth, railPath, railPaths, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind } from './custom-layout';
+import { boardScale, circleRadius, connectedPieces, defaultPieceHeight, pieceBoardScale, pieceHitWidth, railPath, railPaths, railWidthFor, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind } from './custom-layout';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const pieceLimit = 24;
@@ -23,7 +23,7 @@ interface RotationMember {
   rotation: number;
 }
 
-function drawPieceShape(parent: SVGElement, kind: PieceKind, railCount: number, length?: number, squareSeed = 1, columns = squarePatch.columns, rows = squarePatch.rows, curve?: readonly CurvePoint[]) {
+function drawPieceShape(parent: SVGElement, kind: PieceKind, railCount: number, length?: number, squareSeed = 1, columns = squarePatch.columns, rows = squarePatch.rows, curve?: readonly CurvePoint[], railWidth?: number, railGap?: number) {
   if (kind === 'circle') {
     const disc = document.createElementNS(svgNamespace, 'circle');
     disc.classList.add('piece-disc');
@@ -51,9 +51,10 @@ function drawPieceShape(parent: SVGElement, kind: PieceKind, railCount: number, 
     }
     return;
   }
-  for (const path of railPaths({ kind, railCount, length, curve })) {
+  for (const path of railPaths({ kind, railCount, length, curve, railWidth, railGap })) {
     const rail = document.createElementNS(svgNamespace, 'path');
     rail.classList.add('piece-rail');
+    rail.style.strokeWidth = String(railWidthFor({ railWidth }));
     rail.setAttribute('d', path);
     parent.append(rail);
   }
@@ -82,7 +83,10 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   patchWidth.max = patchLength.max = String(squarePatch.maxCells);
   const length = panel.querySelector<HTMLInputElement>('#piece-length')!;
   const reliefHeight = panel.querySelector<HTMLInputElement>('#piece-relief-height')!;
+  const reliefHeightLabel = panel.querySelector<HTMLElement>('#piece-relief-height-label')!;
   const railCount = panel.querySelector<HTMLInputElement>('#piece-rail-count')!;
+  const railWidth = panel.querySelector<HTMLInputElement>('#piece-rail-width')!;
+  const railGap = panel.querySelector<HTMLInputElement>('#piece-rail-gap')!;
   const groupSize = panel.querySelector<HTMLElement>('#piece-group-size')!;
   const palette = [...panel.querySelectorAll<HTMLButtonElement>('[data-piece-kind]')];
   const pieces: LayoutPiece[] = [];
@@ -124,10 +128,10 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
         const hitArea = document.createElementNS(svgNamespace, 'path');
         hitArea.classList.add('piece-hit-area');
         hitArea.setAttribute('d', railPath(piece.kind, 0, piece.length, piece.curve));
-        hitArea.setAttribute('stroke-width', String(pieceHitWidth(piece.railCount)));
+        hitArea.setAttribute('stroke-width', String(pieceHitWidth(piece)));
         group.append(hitArea);
       }
-      drawPieceShape(group, piece.kind, piece.railCount, piece.length, piece.squareSeed, piece.squareColumns, piece.squareRows, piece.curve);
+      drawPieceShape(group, piece.kind, piece.railCount, piece.length, piece.squareSeed, piece.squareColumns, piece.squareRows, piece.curve, piece.railWidth, piece.railGap);
       drawing.append(group);
       if (piece === selected && piece.kind !== 'circle') {
         const bounds = group.getBBox();
@@ -149,7 +153,13 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     if (draftCurve) {
       const draft = document.createElementNS(svgNamespace, 'g');
       draft.classList.add('draft-curve');
-      if (draftCurve.length >= 2) drawPieceShape(draft, 'curve', defaultRailCount, undefined, undefined, undefined, undefined, draftCurve);
+      const piece = draftPiece();
+      if (piece) {
+        const rails = document.createElementNS(svgNamespace, 'g');
+        rails.setAttribute('transform', `translate(${piece.x} ${piece.y}) scale(${piece.size})`);
+        drawPieceShape(rails, 'curve', piece.railCount, undefined, undefined, undefined, undefined, piece.curve);
+        draft.append(rails);
+      }
       drawCurvePoints(draft, draftCurve);
       drawing.append(draft);
     }
@@ -162,8 +172,12 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       marker.setAttribute('cy', String(joint.y));
     }
     remove.disabled = reliefHeight.disabled = !selected;
-    size.disabled = !selected || selected.kind === 'squarePatch';
+    size.disabled = selected?.kind !== 'circle';
     railCount.disabled = selected?.kind !== 'straight' && selected?.kind !== 'corner' && selected?.kind !== 'curve';
+    railWidth.disabled = railGap.disabled = railCount.disabled;
+    reliefHeightLabel.textContent = railCount.disabled ? 'Wysokość reliefu (mm)' : 'Wysokość pasa (mm)';
+    railWidth.value = selected && !railWidth.disabled ? String(Math.round((selected.railWidth ?? 1) * 100)) : '';
+    railGap.value = selected && !railGap.disabled ? String(Math.round((selected.railGap ?? 1) * 100)) : '';
     length.disabled = selected?.kind !== 'straight';
     patchWidth.disabled = patchLength.disabled = selected?.kind !== 'squarePatch';
     patchWidth.value = patchWidth.disabled ? '' : String(selected?.squareColumns ?? squarePatch.columns);
@@ -210,25 +224,45 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       joint = undefined;
       draftCurve = first ? [first] : [];
       render();
+      onChange();
     }
     board.focus({ preventScroll: true });
   }
 
-  function completeCurve() {
+  function draftPiece(): LayoutPiece | undefined {
     if (!draftCurve || draftCurve.length < 2) return;
-    const points = draftCurve;
-    draftCurve = undefined;
-    const bounds = points.reduce((box, point) => ({
+    const bounds = draftCurve.reduce((box, point) => ({
       left: Math.min(box.left, point.x), right: Math.max(box.right, point.x),
       top: Math.min(box.top, point.y), bottom: Math.max(box.bottom, point.y),
     }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
-    const center = { x: (bounds.left + bounds.right) / 2, y: (bounds.top + bounds.bottom) / 2 };
-    add('curve', center, points);
+    const x = (bounds.left + bounds.right) / 2;
+    const y = (bounds.top + bounds.bottom) / 2;
+    const size = 1.25;
+    return {
+      id: nextId, kind: 'curve', rotation: 0, x, y, size,
+      railCount: defaultRailCount, reliefHeight: defaultPieceHeight,
+      curve: draftCurve.map(p => ({
+        x: (p.x - x) / size, y: (p.y - y) / size,
+        tangent: p.tangent && { x: p.tangent.x / size, y: p.tangent.y / size },
+      })),
+    };
+  }
+
+  function completeCurve() {
+    const piece = draftPiece();
+    if (!piece) return;
+    draftCurve = undefined;
+    nextId++;
+    selected = piece;
+    pieces.push(piece);
+    render();
+    onChange();
   }
 
   function discardCurve() {
     draftCurve = undefined;
     render();
+    onChange();
   }
 
   finishCurve.addEventListener('click', completeCurve);
@@ -283,22 +317,12 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     onChange();
   }
 
-  function add(kind: PieceKind, point: BoardPoint, curve?: CurvePoint[]) {
+  function add(kind: PieceKind, point: BoardPoint) {
     if (pieces.length >= pieceLimit) return;
     selected = { id: nextId++, kind, rotation: 0, size: 1.25, railCount: defaultRailCount, reliefHeight: defaultPieceHeight, ...point };
     if (kind === 'squarePatch') selected.squareSeed = crypto.getRandomValues(new Uint32Array(1))[0];
     pieces.push(selected);
-    if (curve) {
-      const { size } = selected;
-      selected.curve = curve.map(p => ({
-        x: (p.x - point.x) / size, y: (p.y - point.y) / size,
-        tangent: p.tangent && { x: p.tangent.x / size, y: p.tangent.y / size },
-      }));
-      render();
-      onChange();
-    } else {
-      move(selected, point);
-    }
+    move(selected, point);
   }
 
   for (const button of palette) {
@@ -389,6 +413,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       const last = draftCurve.at(-1);
       if (!last || Math.hypot(x - last.x, y - last.y) > 0.1) {
         draftCurve.push({ x, y });
+        onChange();
         editingCurve = { pointerId: event.pointerId, index: draftCurve.length - 1, direction: 1, creating: true };
         board.setPointerCapture(event.pointerId);
       }
@@ -415,7 +440,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       dragging = {
         pointerId: event.pointerId,
         offset: { x: point.x - selected.x, y: point.y - selected.y },
-        dimensions: { size: selected.size, railCount: selected.railCount, reliefHeight: selected.reliefHeight },
+        dimensions: { size: selected.size, railCount: selected.railCount, reliefHeight: selected.reliefHeight, railWidth: selected.railWidth, railGap: selected.railGap },
         group,
         minDelta: {
           x: Math.min(0, -moveMargin - Math.min(...group.map(({ origin }) => origin.x))),
@@ -452,9 +477,9 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
         draftCurve = points;
       } else if (curvePiece) {
         curvePiece.curve = points;
-        onChange();
       }
       render();
+      onChange();
       return;
     }
     if (selected && rotating?.pointerId === event.pointerId) {
@@ -496,7 +521,7 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
 
   function updateDimensions() {
     if (!selected) return;
-    if (!size.checkValidity() || !railCount.checkValidity() || !reliefHeight.checkValidity()) {
+    if (!size.checkValidity() || !railCount.checkValidity() || !reliefHeight.checkValidity() || !railWidth.checkValidity() || !railGap.checkValidity()) {
       render();
       return;
     }
@@ -511,6 +536,10 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
       piece.size = newSize;
       piece.railCount = newRailCount;
       piece.reliefHeight = reliefHeight.valueAsNumber;
+      if (!railWidth.disabled) {
+        piece.railWidth = railWidth.valueAsNumber / 100;
+        piece.railGap = railGap.valueAsNumber / 100;
+      }
     }
     joint = undefined;
     render();
@@ -541,6 +570,8 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
   });
   size.addEventListener('change', updateDimensions);
   railCount.addEventListener('change', updateDimensions);
+  railWidth.addEventListener('change', updateDimensions);
+  railGap.addEventListener('change', updateDimensions);
   reliefHeight.addEventListener('change', updateDimensions);
 
   copy.addEventListener('click', () => {
@@ -591,5 +622,12 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
 
   updateGrid();
   render();
-  return { pieces, setSize };
+  return {
+    setSize,
+    get isDrawingCurve() { return draftCurve !== undefined; },
+    get previewPieces() {
+      const draft = draftPiece();
+      return draft ? [...pieces, draft] : pieces;
+    },
+  };
 }

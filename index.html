@@ -62,8 +62,8 @@
                   <button id="cancel-curve" type="button">Anuluj</button>
                 </div>
                 <div class="piece-settings">
-                  <label>Rozmiar (%) <input id="piece-size" type="number" min="85" max="250" step="1" required disabled /></label>
-                  <label>Wysokość reliefu (mm) <input id="piece-relief-height" type="number" min="1" max="30" step="1" required disabled /></label>
+                  <label class="rail-setting">Rozmiar (%) <input id="piece-size" type="number" min="85" max="250" step="1" required disabled /></label>
+                  <label><span id="piece-relief-height-label">Wysokość reliefu (mm)</span><input id="piece-relief-height" type="number" min="1" max="30" step="1" required disabled /></label>
                   <div class="piece-setting-slot">
                     <label class="rail-setting">Liczba pasów <input id="piece-rail-count" type="number" min="1" max="7" step="1" required disabled /></label>
                     <label class="rail-setting">Szerokość (pola) <input id="patch-width" type="number" min="1" step="1" required disabled /></label>
@@ -72,6 +72,8 @@
                     <label class="rail-setting">Długość pasów (%) <input id="piece-length" type="number" min="25" max="250" step="1" required disabled /></label>
                     <label class="rail-setting">Długość (pola) <input id="patch-length" type="number" min="1" step="1" required disabled /></label>
                   </div>
+                  <label class="rail-setting">Szerokość pasa (%) <input id="piece-rail-width" type="number" min="25" max="140" step="1" required disabled /></label>
+                  <label class="rail-setting">Odstęp między pasami (%) <input id="piece-rail-gap" type="number" min="0" max="120" step="1" required disabled /></label>
                   <p id="piece-group-size" class="hint" role="status"></p>
                 </div>
                 <div class="editor-options">

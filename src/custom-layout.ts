@@ -7,6 +7,8 @@ export interface PieceDimensions {
   size: number;
   railCount: number;
   reliefHeight: number;
+  railWidth?: number;
+  railGap?: number;
 }
 
 export interface LayoutPiece extends BoardPoint, PieceDimensions {
@@ -47,8 +49,16 @@ export function squarePatchCells(seed: number, columns: number, rows: number, ce
   });
 }
 
-const railSpacing = 3.5;
-const railHalfWidth = 1.2;
+const defaultRailWidth = 2.4;
+const defaultRailGap = 1.1;
+
+export function railWidthFor(piece: Pick<PieceDimensions, 'railWidth'>) {
+  return defaultRailWidth * (piece.railWidth ?? 1);
+}
+
+function railPitch(piece: Pick<PieceDimensions, 'railWidth' | 'railGap'>) {
+  return railWidthFor(piece) + defaultRailGap * (piece.railGap ?? 1);
+}
 const snapDistance = 4;
 
 interface Endpoint extends BoardPoint {
@@ -73,12 +83,15 @@ export function pieceBoardScale(piece: LayoutPiece, millimetersPerUnit: number) 
     : piece.size;
 }
 
-function railOffsets(count: number) {
-  return Array.from({ length: count }, (_, index) => (index - (count - 1) / 2) * railSpacing);
+type RailProfile = Pick<PieceDimensions, 'railCount' | 'railWidth' | 'railGap'>;
+
+function railOffsets(piece: RailProfile) {
+  const pitch = railPitch(piece);
+  return Array.from({ length: piece.railCount }, (_, index) => (index - (piece.railCount - 1) / 2) * pitch);
 }
 
-export function pieceHitWidth(count: number) {
-  return (count - 1) * railSpacing + 2 * railHalfWidth;
+export function pieceHitWidth(piece: RailProfile) {
+  return (piece.railCount - 1) * railPitch(piece) + railWidthFor(piece);
 }
 
 export function railPath(kind: PieceKind, offset = 0, length = 1, curve = defaultCurve): string {
@@ -90,8 +103,8 @@ export function railPath(kind: PieceKind, offset = 0, length = 1, curve = defaul
     : `M ${8 - railRadius} 8 A ${railRadius} ${railRadius} 0 0 1 8 ${8 - railRadius}`;
 }
 
-export function railPaths(piece: Pick<LayoutPiece, 'kind' | 'railCount' | 'length' | 'curve'>): string[] {
-  return railOffsets(piece.railCount).map(offset => railPath(piece.kind, offset, piece.length, piece.curve));
+export function railPaths(piece: Pick<LayoutPiece, 'kind' | 'railCount' | 'railWidth' | 'railGap' | 'length' | 'curve'>): string[] {
+  return railOffsets(piece).map(offset => railPath(piece.kind, offset, piece.length, piece.curve));
 }
 
 const rotationVectors = Array.from({ length: 12 }, (_, index) => {
@@ -158,7 +171,7 @@ export function snapPiece(piece: LayoutPiece, others: LayoutPiece[], width: numb
   const originalEnds = pieceEndpoints(piece);
   for (const other of others) {
     if (other.id === piece.id) continue;
-    const dimensions = { size: other.size, railCount: other.railCount, reliefHeight: other.reliefHeight };
+    const dimensions = { size: other.size, railCount: other.railCount, reliefHeight: other.reliefHeight, railWidth: other.railWidth, railGap: other.railGap };
     const adjustedEnds = pieceEndpoints({ ...piece, ...dimensions });
     for (const joint of pieceEndpoints(other)) {
       for (const [index, end] of adjustedEnds.entries()) {
@@ -180,7 +193,7 @@ export function snapPiece(piece: LayoutPiece, others: LayoutPiece[], width: numb
   return best;
 }
 
-function reliefForPiece(kind: PieceKind, x: number, y: number, offsets: number[], halfLength: number): number {
+function reliefForPiece(kind: PieceKind, x: number, y: number, offsets: number[], halfLength: number, railHalfWidth: number): number {
   function distanceToRail(offset: number) {
     if (kind === 'straight') return Math.hypot(Math.max(0, Math.abs(x) - halfLength), y - offset);
     const r = radius + offset;
@@ -198,13 +211,14 @@ function reliefForPiece(kind: PieceKind, x: number, y: number, offsets: number[]
 export function createLayoutSurface(width: number, height: number, pieces: readonly LayoutPiece[]) {
   const scale = boardScale(width, height);
   const prepared = pieces.filter(piece => piece.kind === 'straight' || piece.kind === 'corner' || piece.kind === 'curve').map(piece => {
-    const offsets = railOffsets(piece.railCount);
+    const offsets = railOffsets(piece);
+    const railHalfWidth = railWidthFor(piece) / 2;
     const points = piece.curve ?? defaultCurve;
     const extent = piece.kind === 'curve'
       ? curveRail(points, 0).reduce((max, point) => Math.max(max, Math.abs(point.x), Math.abs(point.y)), 0) + Math.max(...offsets)
       : Math.max(straightHalfLength * (piece.length ?? 1), 8 + Math.max(...offsets));
     return {
-      piece, offsets, extent: piece.size * (extent + railHalfWidth),
+      piece, offsets, railHalfWidth, extent: piece.size * (extent + railHalfWidth),
       halfLength: straightHalfLength * (piece.length ?? 1),
       curveRelief: piece.kind === 'curve' ? prepareCurveRelief(points, offsets, railHalfWidth) : undefined,
     };
@@ -213,13 +227,13 @@ export function createLayoutSurface(width: number, height: number, pieces: reado
     const x = sampleX / scale;
     const y = (height - sampleY) / scale;
     let elevation = 0;
-    for (const { piece, offsets, extent, halfLength, curveRelief } of prepared) {
+    for (const { piece, offsets, extent, halfLength, curveRelief, railHalfWidth } of prepared) {
       const dx = x - piece.x;
       const dy = y - piece.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) > extent * Math.SQRT2) continue;
       const local = rotatePoint({ x: dx, y: dy }, -piece.rotation);
       const localX = local.x / piece.size, localY = local.y / piece.size;
-      const relief = curveRelief ? curveRelief(localX, localY) : reliefForPiece(piece.kind, localX, localY, offsets, halfLength);
+      const relief = curveRelief ? curveRelief(localX, localY) : reliefForPiece(piece.kind, localX, localY, offsets, halfLength, railHalfWidth);
       elevation = Math.max(elevation, piece.reliefHeight * relief);
     }
     return elevation;
