@@ -69,6 +69,7 @@ export function createPreview(viewport: HTMLElement) {
   const material = new MeshStandardMaterial({ color: '#c8ac8b', roughness: 0.56 });
   const outlineMaterial = new LineBasicMaterial({ color: '#786b5b' });
   const geometries: BufferGeometry[] = [];
+  let cameraInitialized = false;
 
   function showTiles(tiles: Tile[], width: number, height: number, side: number) {
     art.clear();
@@ -115,9 +116,13 @@ export function createPreview(viewport: HTMLElement) {
     renderer.shadowMap.needsUpdate = true;
 
     const span = Math.max(width, height, width * 1.35);
-    camera.position.set(span * 0.42, -span * 0.65, span * 1.53);
-    controls.minDistance = span * 0.45;
-    controls.maxDistance = span * 4;
+    if (!cameraInitialized) {
+      camera.position.set(span * 0.42, -span * 0.65, span * 1.53);
+      cameraInitialized = true;
+    }
+    const distance = camera.position.distanceTo(controls.target);
+    controls.minDistance = Math.min(span * 0.45, distance);
+    controls.maxDistance = Math.max(span * 4, distance);
     controls.update();
     render();
   }

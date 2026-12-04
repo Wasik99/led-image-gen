@@ -56,11 +56,18 @@ const defaultRailWidth = 2.4;
 const defaultRailGap = 1.1;
 
 export const maxRailWidthPercent = 300;
+export const maxRailGapPercent = 300;
 
 export function cornerRailWidthLimit(count: number, gap: number) {
   // Leave clearance between the innermost edge and the center of the bend.
   const available = 2 * radius - 0.2 - (count - 1) * defaultRailGap * gap;
   return Math.min(maxRailWidthPercent, Math.floor(100 * available / (count * defaultRailWidth)));
+}
+
+export function cornerRailGapLimit(count: number, width: number) {
+  if (count === 1) return maxRailGapPercent;
+  const available = 2 * radius - 0.2 - count * defaultRailWidth * width;
+  return Math.max(0, Math.min(maxRailGapPercent, Math.floor(100 * available / ((count - 1) * defaultRailGap))));
 }
 
 export function railWidthFor(piece: Pick<PieceDimensions, 'railWidth'>) {

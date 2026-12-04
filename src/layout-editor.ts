@@ -1,5 +1,5 @@
 import { defaultCurve, type CurvePoint } from './bezier-rails';
-import { boardScale, circleRadius, connectedPieces, cornerRailWidthLimit, defaultPieceHeight, maxRailWidthPercent, pieceBoardScale, pieceHitWidth, railPath, railPaths, railWidthFor, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind, type RailShape } from './custom-layout';
+import { boardScale, circleRadius, connectedPieces, cornerRailGapLimit, cornerRailWidthLimit, defaultPieceHeight, maxRailGapPercent, maxRailWidthPercent, pieceBoardScale, pieceHitWidth, railPath, railPaths, railWidthFor, resizeStraightPiece, rotatePoint, snapPiece, squarePatch, squarePatchCells, type BoardPoint, type LayoutPiece, type PieceDimensions, type PieceKind, type RailShape } from './custom-layout';
 
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const pieceLimit = 24;
@@ -182,7 +182,12 @@ export function createLayoutEditor(panel: HTMLElement, onChange: () => void) {
     railWidth.disabled = railGap.disabled = railShape.disabled = railCount.disabled;
     railShape.value = edited?.railShape ?? 'pointed';
     reliefHeight.max = railCount.disabled ? '30' : '60';
-    railWidth.max = String(edited && groupPieces.some(piece => piece.kind === 'corner')
+    const includesCorner = groupPieces.some(piece => piece.kind === 'corner');
+    railGap.max = String(edited && includesCorner
+      ? cornerRailGapLimit(edited.railCount, edited.railWidth ?? 1)
+      : maxRailGapPercent);
+    railGap.title = `Maksymalny odstęp dla tego układu: ${railGap.max}%`;
+    railWidth.max = String(edited && includesCorner
       ? cornerRailWidthLimit(edited.railCount, edited.railGap ?? 1)
       : maxRailWidthPercent);
     railWidth.title = `Maksymalna szerokość dla tego układu: ${railWidth.max}%`;
